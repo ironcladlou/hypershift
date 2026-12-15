@@ -117,6 +117,10 @@ func NewGCPPlatformConfig(sharedDir string) (*GCPPlatformConfig, error) {
 	return cfg, nil
 }
 
+func (g *GCPPlatformConfig) InitialNodePoolNames(cluster string, spec ClusterSpec) ([]string, error) {
+	return []string{cluster}, nil
+}
+
 func (g *GCPPlatformConfig) Name() string { return "gcp" }
 
 // DefaultBaseDomain returns the shared CI DNS domain. It is only the

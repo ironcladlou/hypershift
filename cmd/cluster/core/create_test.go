@@ -72,9 +72,14 @@ func TestBindOptions(t *testing.T) {
 			"--name=my-cluster",
 			"--namespace=my-ns",
 			"--kubeconfig=/path/to/kubeconfig",
+			"--control-plane-release-image=cp",
+			"--node-pool-release-images=one=old",
+			"--node-pool-release-images=two=new",
 		})
 
 		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(opts.ControlPlaneReleaseImage).To(Equal("cp"))
+		g.Expect(opts.NodePoolReleaseImages).To(Equal(map[string]string{"one": "old", "two": "new"}))
 		g.Expect(opts.BaseDomain).To(Equal("example.com"))
 		g.Expect(opts.Name).To(Equal("my-cluster"))
 		g.Expect(opts.Namespace).To(Equal("my-ns"))
@@ -435,6 +440,7 @@ func TestPrototypeResources(t *testing.T) {
 			ValidatedCreateOptions: &ValidatedCreateOptions{
 				validatedCreateOptions: &validatedCreateOptions{
 					RawCreateOptions: &RawCreateOptions{
+						ControlPlaneReleaseImage:   "cp",
 						EnableClusterCapabilities:  []string{string(hyperv1.BaremetalCapability)},
 						DisableClusterCapabilities: []string{string(hyperv1.ImageRegistryCapability)},
 						KubeAPIServerDNSName:       "test-dns-name.example.com",
@@ -449,6 +455,7 @@ func TestPrototypeResources(t *testing.T) {
 		To(Equal([]hyperv1.OptionalCapability{hyperv1.ImageRegistryCapability}))
 	g.Expect(resources.Cluster.Spec.Capabilities.Enabled).
 		To(Equal([]hyperv1.OptionalCapability{hyperv1.BaremetalCapability}))
+	g.Expect(resources.Cluster.Spec.ControlPlaneRelease).To(Equal(&hyperv1.Release{Image: "cp"}))
 	g.Expect(resources.Cluster.Spec.KubeAPIServerDNSName).To(Equal("test-dns-name.example.com"))
 }
 
@@ -2382,4 +2389,16 @@ func (c *timeoutThenExistsClient) Get(ctx context.Context, key crclient.ObjectKe
 
 func (c *timeoutThenExistsClient) Scheme() *runtime.Scheme {
 	return c.scheme
+}
+
+func TestSetNodePoolReleaseImages(t *testing.T) {
+	g := NewWithT(t)
+	one := &hyperv1.NodePool{ObjectMeta: metav1.ObjectMeta{Name: "one"}, Spec: hyperv1.NodePoolSpec{Release: hyperv1.Release{Image: "baseline"}}}
+	two := one.DeepCopy()
+	two.Name = "two"
+	pools := []*hyperv1.NodePool{one, two}
+	g.Expect(setNodePoolReleaseImages(pools, map[string]string{"two": "new"})).To(Succeed())
+	g.Expect(one.Spec.Release.Image).To(Equal("baseline"))
+	g.Expect(two.Spec.Release.Image).To(Equal("new"))
+	g.Expect(setNodePoolReleaseImages(pools, map[string]string{"missing": "old"})).To(HaveOccurred())
 }

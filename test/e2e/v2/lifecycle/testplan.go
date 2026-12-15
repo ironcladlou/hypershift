@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	sigyaml "sigs.k8s.io/yaml"
@@ -19,9 +20,29 @@ import (
 // for composing e2e runs — each (PlatformConfig) owns the details of
 // how each variant is created, while the TestPlan selects and arranges them.
 type TestPlan struct {
-	Name       string     `json:"name"`
-	Platform   string     `json:"platform"`
-	TestMatrix TestMatrix `json:"testMatrix"`
+	Name       string          `json:"name"`
+	Platform   string          `json:"platform"`
+	TestMatrix TestMatrix      `json:"testMatrix"`
+	Inputs     PlanImageInputs `json:"inputs,omitzero"`
+	// RolloutVariant identifies the subject when a job provisions multiple variants.
+	// A plan with a single variant already identifies the subject in its testMatrix.
+	RolloutVariant  string           `json:"rolloutVariant,omitempty"`
+	RolloutScenario *RolloutScenario `json:"rolloutScenario,omitempty"`
+}
+
+// RolloutClusterVariant resolves the plan's provisioning target independently of Ginkgo filters.
+func (p *TestPlan) RolloutClusterVariant() (string, error) {
+	variants := p.TestMatrix.Variants()
+	if p.RolloutVariant != "" {
+		if !slices.Contains(variants, p.RolloutVariant) {
+			return "", fmt.Errorf("rolloutVariant %q is absent from testMatrix", p.RolloutVariant)
+		}
+		return p.RolloutVariant, nil
+	}
+	if len(variants) != 1 {
+		return "", fmt.Errorf("set rolloutVariant to identify the rollout cluster in testMatrix (variants: %v)", variants)
+	}
+	return variants[0], nil
 }
 
 // Validate checks that all variants referenced by the TestMatrix

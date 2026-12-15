@@ -29,10 +29,12 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -118,7 +120,8 @@ func loadEnvConfig() envConfig {
 		prowJobID:    mustGetenv("PROW_JOB_ID"),
 		sharedDir:    sharedDir,
 		artifactDir:  mustGetenv("ARTIFACT_DIR"),
-		releaseImage: mustGetenv("RELEASE_IMAGE_LATEST"),
+		// Legacy variant defaults apply only to clusters provisioned outside a rollout scenario.
+		releaseImage: os.Getenv("RELEASE_IMAGE_LATEST"),
 		n1Image:      os.Getenv("OCP_IMAGE_N1"),
 
 		baseDomain:  envOrDefault("HYPERSHIFT_BASE_DOMAIN", platform.DefaultBaseDomain()),
@@ -147,11 +150,10 @@ func run(ctx context.Context, cfg envConfig) error {
 	}
 	log.Printf("Using test plan %q", plan.Name)
 
-	allSpecs := cfg.platform.ClusterSpecs(ctx, cfg.releaseImage, cfg.n1Image)
-	if err := plan.Validate(allSpecs); err != nil {
+	specs, err := plannedClusterSpecs(ctx, cfg, plan)
+	if err != nil {
 		return err
 	}
-	specs := plan.FilterClusterSpecs(allSpecs)
 
 	// Phase 0: The manifest must exist before any infra is provisioned so
 	// destroy-guests can always clean up, even if create-guests fails
@@ -273,6 +275,80 @@ func run(ctx context.Context, cfg envConfig) error {
 	}
 
 	log.Println("All clusters are ready")
+	return nil
+}
+
+// plannedClusterSpecs resolves all install settings before provisioning starts.
+func plannedClusterSpecs(ctx context.Context, cfg envConfig, plan *lifecycle.TestPlan) ([]lifecycle.ClusterSpec, error) {
+	allSpecs := cfg.platform.ClusterSpecs(ctx, cfg.releaseImage, cfg.n1Image)
+	if err := plan.Validate(allSpecs); err != nil {
+		return nil, err
+	}
+	specs := plan.FilterClusterSpecs(allSpecs)
+	var rolloutVariant string
+	var inputs lifecycle.RolloutInputs
+	if plan.RolloutScenario != nil {
+		var err error
+		rolloutVariant, err = plan.RolloutClusterVariant()
+		if err != nil {
+			return nil, err
+		}
+		inputs, err = plan.LoadRolloutInputs(cfg.sharedDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for i := range specs {
+		spec := &specs[i]
+		if spec.Variant == rolloutVariant {
+			name := lifecycle.DeriveClusterName(cfg.prowJobID, rolloutVariant)
+			if err := configureRolloutCluster(cfg.platform, spec, name, plan.RolloutScenario, inputs); err != nil {
+				return nil, fmt.Errorf("configure rollout on variant %q: %w", rolloutVariant, err)
+			}
+		} else if spec.ReleaseImage == "" && cfg.releaseImage == "" {
+			return nil, fmt.Errorf("variant %q needs RELEASE_IMAGE_LATEST", spec.Variant)
+		}
+	}
+	return specs, nil
+}
+
+// configureRolloutCluster uses the platform for pool identities and the plan for images.
+func configureRolloutCluster(platform lifecycle.PlatformConfig, spec *lifecycle.ClusterSpec, cluster string, scenario *lifecycle.RolloutScenario, inputs lifecycle.RolloutInputs) error {
+	if scenario.Initial == nil {
+		return fmt.Errorf("provisioning a rollout cluster requires rolloutScenario.initial.dataPlaneRelease")
+	}
+	for _, arg := range spec.CreateArgs {
+		flag, _, _ := strings.Cut(arg, "=")
+		switch flag {
+		case "--release-image", "--control-plane-release-image", "--control-plane-operator-image", "--node-pool-release-images":
+			return fmt.Errorf("%s conflicts with rolloutScenario.initial", flag)
+		}
+	}
+	pools, err := platform.InitialNodePoolNames(cluster, *spec)
+	if err != nil {
+		return err
+	}
+	base := lifecycle.RolloutState{Pools: make(map[string]string, len(pools))}
+	for _, name := range pools {
+		base.Pools[name] = ""
+	}
+	path, err := scenario.Compile(cluster, base, inputs)
+	if err != nil {
+		return err
+	}
+	initial := path[0]
+	spec.ReleaseImage = initial.DataPlane
+	if initial.ControlPlane != "" {
+		spec.CreateArgs = append(spec.CreateArgs, "--control-plane-release-image="+initial.ControlPlane)
+	}
+	if initial.CPO != "" {
+		spec.CreateArgs = append(spec.CreateArgs, "--control-plane-operator-image="+initial.CPO)
+	}
+	for _, name := range slices.Sorted(maps.Keys(initial.Pools)) {
+		if image := initial.Pools[name]; image != initial.DataPlane {
+			spec.CreateArgs = append(spec.CreateArgs, "--node-pool-release-images="+name+"="+image)
+		}
+	}
 	return nil
 }
 

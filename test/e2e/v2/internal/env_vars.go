@@ -202,6 +202,7 @@ func init() {
 		"Comma-separated list of Azure subscription IDs permitted to create Private Endpoints.",
 		false,
 	)
+	RegisterEnvVar("TEST_PLAN", "Path to the external v2 test plan. Required by hosted-cluster-rollout.", false)
 	// Release image env vars for lifecycle tests
 	RegisterEnvVar(
 		"E2E_LATEST_RELEASE_IMAGE",

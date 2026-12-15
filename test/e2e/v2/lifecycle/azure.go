@@ -115,6 +115,10 @@ func AzureCredentialsFileFromEnv() string {
 	return envOrDefault("AZURE_CREDS", defaultAzureCreds)
 }
 
+func (a *AzurePlatformConfig) InitialNodePoolNames(cluster string, spec ClusterSpec) ([]string, error) {
+	return zonedNodePoolNames(cluster, spec.CreateArgs, "availability-zones")
+}
+
 func (a *AzurePlatformConfig) Name() string { return "azure" }
 
 func (a *AzurePlatformConfig) DefaultBaseDomain() string {

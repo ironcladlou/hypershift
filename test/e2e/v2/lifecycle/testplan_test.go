@@ -508,3 +508,26 @@ testMatrix:
 		})
 	}
 }
+
+func TestTestPlan_RolloutClusterVariant(t *testing.T) {
+	matrix := TestMatrix{Parallel: []TestGroup{{Variant: "default"}}}
+	mixed := TestMatrix{Parallel: matrix.Parallel, Sequential: []SequentialGroup{{Steps: []TestGroup{{Variant: "public"}}}}}
+	for _, tt := range []struct {
+		name          string
+		matrix        TestMatrix
+		variant, want string
+	}{
+		{"When the matrix selects one variant, it should use that variant", matrix, "", "default"},
+		{"When the job names a sequential variant, it should use the binding", mixed, "public", "public"},
+		{"When the binding names an unprovisioned cluster, it should reject the plan", mixed, "other", ""},
+		{"When several variants are selected without a binding, it should report ambiguity", mixed, "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := TestPlan{TestMatrix: tt.matrix, RolloutVariant: tt.variant}
+			got, err := p.RolloutClusterVariant()
+			if got != tt.want || (err != nil) != (tt.want == "") {
+				t.Errorf("RolloutClusterVariant() = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}

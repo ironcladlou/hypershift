@@ -54,23 +54,29 @@ func ExpectHostedClusterUpgradeComplete(ctx context.Context, g Gomega, mgmtClien
 		return
 	}
 
-	g.Expect(currentHC.Status.ControlPlaneVersion.Desired.Image).To(Equal(image))
-	if len(currentHC.Status.ControlPlaneVersion.History) == 0 {
-		g.Expect(currentHC.Status.ControlPlaneVersion.History).NotTo(BeEmpty())
-		return
-	}
-	g.Expect(currentHC.Status.ControlPlaneVersion.History[0].State).To(Equal(configv1.CompletedUpdate))
+	expectHostedPlaneVersions(g, currentHC, image, image)
+}
 
-	if currentHC.Status.Version == nil {
-		g.Expect(currentHC.Status.Version).NotTo(BeNil())
+// Both the single-hop spec and staged rollouts use the same completion signals.
+func expectHostedPlaneVersions(g Gomega, hc *hyperv1.HostedCluster, controlPlaneImage, dataPlaneImage string) {
+	GinkgoHelper()
+	g.Expect(hc.Status.ControlPlaneVersion.Desired.Image).To(Equal(controlPlaneImage))
+	if len(hc.Status.ControlPlaneVersion.History) == 0 {
+		g.Expect(hc.Status.ControlPlaneVersion.History).NotTo(BeEmpty())
 		return
 	}
-	g.Expect(currentHC.Status.Version.Desired.Image).To(Equal(image))
-	if len(currentHC.Status.Version.History) == 0 {
-		g.Expect(currentHC.Status.Version.History).NotTo(BeEmpty())
+	g.Expect(hc.Status.ControlPlaneVersion.History[0].State).To(Equal(configv1.CompletedUpdate))
+
+	if hc.Status.Version == nil {
+		g.Expect(hc.Status.Version).NotTo(BeNil())
 		return
 	}
-	g.Expect(currentHC.Status.Version.History[0].State).To(Equal(configv1.CompletedUpdate))
+	g.Expect(hc.Status.Version.Desired.Image).To(Equal(dataPlaneImage))
+	if len(hc.Status.Version.History) == 0 {
+		g.Expect(hc.Status.Version.History).NotTo(BeEmpty())
+		return
+	}
+	g.Expect(hc.Status.Version.History[0].State).To(Equal(configv1.CompletedUpdate))
 }
 
 // ExpectNoResourceDeletesInProgress verifies that the hosted cluster
@@ -83,27 +89,32 @@ func ExpectNoResourceDeletesInProgress(ctx context.Context, hostedClusterClient 
 	GinkgoHelper()
 
 	Eventually(func(g Gomega) {
-		cv := &configv1.ClusterVersion{}
-		g.Expect(hostedClusterClient.Get(ctx, crclient.ObjectKey{Name: "version"}, cv)).To(Succeed(),
-			"failed to get hosted cluster ClusterVersion")
-
-		for _, cond := range cv.Status.Conditions {
-			if cond.Type == "Upgradeable" {
-				g.Expect(cond.Reason).NotTo(Equal("ResourceDeletesInProgress"),
-					"hosted cluster ClusterVersion has ResourceDeletesInProgress: %s",
-					cond.Message)
-				// Also check MultipleReasons which may wrap ResourceDeletesInProgress
-				if cond.Reason == "MultipleReasons" {
-					g.Expect(cond.Message).NotTo(ContainSubstring("resource deletions are in progress"),
-						"hosted cluster ClusterVersion has ResourceDeletesInProgress in MultipleReasons: %s",
-						cond.Message)
-				}
-				break
-			}
-		}
+		expectNoResourceDeletesInProgress(g, ctx, hostedClusterClient)
 	}).
 		WithContext(ctx).
 		WithTimeout(30 * time.Minute).
 		WithPolling(10 * time.Second).
 		Should(Succeed())
+}
+
+func expectNoResourceDeletesInProgress(g Gomega, ctx context.Context, hostedClusterClient crclient.Client) {
+	GinkgoHelper()
+	cv := &configv1.ClusterVersion{}
+	g.Expect(hostedClusterClient.Get(ctx, crclient.ObjectKey{Name: "version"}, cv)).To(Succeed(),
+		"failed to get hosted cluster ClusterVersion")
+
+	for _, cond := range cv.Status.Conditions {
+		if cond.Type == "Upgradeable" {
+			g.Expect(cond.Reason).NotTo(Equal("ResourceDeletesInProgress"),
+				"hosted cluster ClusterVersion has ResourceDeletesInProgress: %s",
+				cond.Message)
+			// Also check MultipleReasons which may wrap ResourceDeletesInProgress
+			if cond.Reason == "MultipleReasons" {
+				g.Expect(cond.Message).NotTo(ContainSubstring("resource deletions are in progress"),
+					"hosted cluster ClusterVersion has ResourceDeletesInProgress in MultipleReasons: %s",
+					cond.Message)
+			}
+			break
+		}
+	}
 }

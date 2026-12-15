@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f7f3">
+<title>Staged rollout explorer · HyperShift</title>
+<style>
+:root {
+  --ink:#162d2a; --muted:#536660; --line:#d4dcd5; --paper:#f6f7f3; --white:#fff;
+  --green:#17664e; --mint:#acf0c6; --canvas:#142b28; --blue:#a9d4f8; --amber:#f6cb85; --purple:#debeef;
+  --body:Inter,"Helvetica Neue",Arial,sans-serif; --mono:"IBM Plex Mono","SFMono-Regular",Menlo,monospace;
+}
+* {box-sizing:border-box}
+html {scroll-behavior:smooth;scroll-padding-top:18px}
+body {margin:0;background:var(--paper);color:var(--ink);font:15px/1.48 var(--body)}
+button,select,textarea,input {font:inherit}
+button,select {cursor:pointer}
+a {color:var(--green);text-underline-offset:3px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,svg [role=button]:focus-visible {outline:3px solid #458db7;outline-offset:3px}
+button:disabled {opacity:.42;cursor:default}
+h1,h2,h3,p,figure,pre,dl,dd {margin:0}
+h1,h2,h3 {line-height:1.16}
+.shell {width:min(1352px,calc(100% - clamp(32px,8vw,136px)));margin:auto}
+.top {border-bottom:1px solid var(--line)}
+.top .shell {min-height:61px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.brand {display:flex;align-items:center;gap:9px;color:var(--ink);font-size:19px;font-weight:740;letter-spacing:-.055em;text-decoration:none}
+.mark {width:23px;height:21px;position:relative;display:inline-block}
+.mark:before,.mark:after {position:absolute;content:"";width:13px;height:8px;border:2.5px solid var(--green);transform:skewY(-26deg);border-radius:2px}
+.mark:before {left:0;top:8px}.mark:after {right:0;top:2px;background:var(--paper)}
+nav {display:flex;gap:23px} nav a {font-size:13px;font-weight:600;text-decoration:none;color:var(--muted)} nav a:hover {color:var(--green);text-decoration:underline}
+.hero {padding:37px 0 24px}
+h1 {font-size:clamp(36px,4.1vw,62px);font-weight:620;letter-spacing:-.064em}
+.hero p {margin-top:10px;font-size:clamp(15px,1.45vw,19px);color:var(--muted);max-width:800px;letter-spacing:-.012em}
+.workspace {background:var(--white);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 3px 13px #243f3010}
+.toolbar {padding:16px 21px;display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.field {display:flex;align-items:center;gap:9px;font-size:13px;font-weight:610}
+select {color:var(--ink);border:1px solid #c9d4ce;border-radius:6px;background:#fff;padding:7px 25px 7px 10px;max-width:100%}
+.scope {margin-left:auto;color:var(--muted);font-size:12px}
+.stagegrid {display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,28%);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.canvas {min-width:0;display:flex;flex-direction:column;background-color:var(--canvas);color:#effbf4;
+  background-image:radial-gradient(#8fbaa419 .8px,transparent 1px);background-size:14px 14px}
+.graphhead {padding:22px 23px 6px;display:flex;gap:6px 16px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+.graphhead h2,.inspector h2 {font-size:20px;font-weight:590;letter-spacing:-.035em}
+.graphhead span,.graphfoot {font-family:var(--mono);font-size:11px;color:#b9cfc5}
+.graphscroll {overflow-x:auto;scrollbar-color:#537166 #19342d;flex:1}
+#graph {display:block;width:100%;height:216px}
+.graphfoot {padding:7px 23px 16px;display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center}
+.key {display:inline-flex;align-items:center;gap:6px}
+.key:before {content:"";width:8px;height:8px;border-radius:50%;display:inline-block;border:1.5px solid #8ca799}
+.key.visited:before {background:#92d1ac;border-color:#92d1ac}.key.active:before {border:2px solid var(--mint);box-shadow:0 0 0 2px #5a856c}
+.machine {display:flex;align-items:center;gap:6px 9px;flex-wrap:wrap;padding:11px 22px;border-top:1px solid #ffffff1c;color:#bccec6;font:11px/1.5 var(--mono)}
+.machine strong {font:600 12px var(--body);color:white;margin-right:4px}
+.machine .current {background:#b3f1ca;color:#143f32;padding:1px 6px;border-radius:4px}
+.machine .current.failed {background:#ffc2a8;color:#65260f}
+.inspector {padding:20px;min-width:0}
+.inspector header {display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.phase {display:inline-flex;align-items:center;border:1px solid #b9d9c7;border-radius:100px;background:#eaf6ed;color:#1f6148;padding:2px 9px;font:600 11px/1.6 var(--mono)}
+.phase.failed {background:#ffede7;color:#903819;border-color:#edc0b2}
+table {border-collapse:collapse;width:100%;font-size:12px;table-layout:fixed;margin-top:14px}
+th,td {text-align:left;vertical-align:top;border-bottom:1px solid #e3e8e4;padding:5px 0;overflow-wrap:anywhere}
+thead th {font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+tbody th {font-weight:560;padding-right:6px} thead th:first-child {width:44%}
+td {font-family:var(--mono);font-size:11.5px}
+td.pending {color:#90540d;font-weight:650}
+#gate {color:var(--muted);font-size:12px;line-height:1.45;margin-top:13px;min-height:34px}
+#gate.fail {color:#983719}
+.rules {font-size:11px;line-height:1.45;margin-top:10px;color:var(--muted)}
+.playback {padding:13px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.transport {display:flex;align-items:center;gap:6px}
+.btn,.stepbtn {border:1px solid var(--line);background:white;color:var(--ink);border-radius:7px;padding:7px 11px;font-weight:600;font-size:13px}
+.btn:hover,.stepbtn:hover {background:#edf3ee}
+.play {background:var(--green);color:white;border:1px solid var(--green);min-width:85px;display:inline-flex;align-items:center;gap:8px;justify-content:center}
+.play:hover {background:#114f3f}
+.stepbtn {font-size:16px;line-height:1.4;padding:4px 10px}
+.timecontrol {display:flex;gap:12px;align-items:center;flex:1;min-width:140px}
+input[type=range] {accent-color:var(--green);width:100%;margin:0;cursor:pointer}
+.clock {white-space:nowrap;font:12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.caption {padding:14px 21px;background:#eff4ee;display:flex;gap:10px;align-items:baseline;min-height:50px}
+.caption strong {font:650 11px var(--mono);color:var(--green);white-space:nowrap}
+.caption span {font-size:14px}
+.details {padding:20px 2px;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.85fr);gap:30px}
+.details h3 {font-size:15px;margin-bottom:6px}
+.details p,.details label {font-size:13px;color:var(--muted)}
+.expr {font:12px/1.5 var(--mono);color:var(--green);overflow-wrap:anywhere}
+.fault {display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px}
+.fault label {font-weight:600}
+.section {padding:31px 0;border-top:1px solid var(--line)}
+.section h2 {font-size:clamp(24px,2.4vw,33px);letter-spacing:-.05em;font-weight:610}
+.sectionintro {color:var(--muted);max-width:810px;margin:9px 0 19px}
+.concepts {display:grid;grid-template-columns:repeat(3,1fr);gap:27px;margin:20px 0}
+.concepts article {border-left:3px solid #78ab92;padding-left:15px}
+.concepts h3 {font-size:17px;letter-spacing:-.025em;margin-bottom:6px}
+.concepts p,.notes p {font-size:14px;line-height:1.55;color:var(--muted)}
+.notes {margin:16px 0 0;border-top:1px solid var(--line);padding-top:13px}
+summary {font-size:14px;font-weight:640;cursor:pointer;color:var(--green)}
+.notes p {margin:8px 0;max-width:920px}
+.codearea {background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.codetop {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;background:#ecf1eb;border-bottom:1px solid var(--line)}
+.codetop strong {font-size:14px}
+pre,textarea {font:12px/1.55 var(--mono);tab-size:2}
+textarea {display:block;border:0;padding:16px;width:100%;resize:vertical;min-height:180px;height:280px;color:var(--ink);background:#fff}
+pre {padding:15px;white-space:pre;overflow:auto;max-height:360px;color:var(--ink)}
+.editorfooter {padding:10px 14px;display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);flex-wrap:wrap}
+#feedback {font-size:13px} #feedback.error {color:#963213}
+.jobcols {display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:18px}
+.foot {margin:10px 0 28px;font-size:12px;color:var(--muted)} .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(min-width:1500px){.hero {padding-top:48px}.graphhead {padding-top:27px}#graph{height:233px}}
+@media(max-width:950px){.stagegrid{grid-template-columns:minmax(0,1fr) 260px}.shell{width:calc(100% - 36px)}.toolbar {gap:10px 15px}.scope{display:none}}
+@media(max-width:730px){.stagegrid,.jobcols,.details{grid-template-columns:minmax(0,1fr)}.stagegrid {border-top:0}.toolbar {align-items:flex-start}.field {flex-direction:column;align-items:flex-start;gap:3px}.inspector {padding:16px 20px}.details{gap:13px}.fault{justify-content:flex-start}.concepts{grid-template-columns:1fr;gap:18px}.hero{padding:28px 0 19px}.top .shell{min-height:53px}nav{gap:13px}.playback{gap:8px}.timecontrol{min-width:120px}#gate{min-height:0}}
+@media(max-width:480px){.shell{width:calc(100% - 24px)}.brand{font-size:16px}.top nav{gap:10px}.top nav a{font-size:11px}.toolbar{padding:13px}.graphhead,.graphfoot{padding-left:15px;padding-right:15px}.graphhead span{font-size:10px}.caption{align-items:flex-start;flex-direction:column;gap:4px}.timecontrol{flex-basis:100%}.fault select{max-width:100%}.playback{padding:12px}.details{padding:16px 0}.section{padding:24px 0}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="top"><div class="shell">
+  <a class="brand" href="#explorer"><span class="mark" aria-hidden="true"></span>HyperShift</a>
+  <nav aria-label="Document sections"><a href="#explorer">Explorer</a><a href="#model">Concepts</a><a href="#configuration">Job configuration</a></nav>
+</div></header>
+<main class="shell" id="explorer">
+  <div class="hero"><h1>Staged rollout explorer</h1><p>Follow a hosted cluster through an upgrade, one layer at a time. Each checkpoint tests which versions can run together.</p></div>
+  <section class="workspace" aria-label="Interactive rollout simulation">
+    <div class="toolbar">
+      <label class="field">Scenario <select id="scenario"></select></label>
+      <label class="field">Release minor <select id="minor"></select></label>
+      <span class="scope">Hosted cluster · illustrative timings</span>
+    </div>
+    <div class="stagegrid">
+      <figure class="canvas">
+        <div class="graphhead"><h2>Rollout path</h2><span id="graphCount"></span></div>
+        <div class="graphscroll" id="graphScroll"><svg id="graph" aria-label="Directed graph of cluster configurations, grouped by the layer changed" role="group"></svg></div>
+        <figcaption class="graphfoot"><span class="key visited">Reached</span><span class="key active">Current</span><span class="key">Planned</span><span>Click a node to inspect arrival</span></figcaption>
+        <div class="machine" aria-label="Checkpoint state machine"><strong>Checkpoint gate</strong><span data-phase="Apply">Apply</span><span>→</span><span data-phase="Await convergence">Await convergence</span><span>→</span><span data-phase="Hold">Hold if requested</span><span>→</span><span data-phase="Verified">Verified</span></div>
+      </figure>
+      <aside class="inspector" aria-label="State at the playback cursor">
+        <header><h2>Cluster state</h2><span class="phase" id="phase"></span></header>
+        <table><thead><tr><th>Layer</th><th>Desired</th><th>Observed</th></tr></thead><tbody id="stateRows"></tbody></table>
+        <p id="gate" aria-live="polite"></p>
+        <p id="rules" class="rules"></p>
+      </aside>
+    </div>
+    <div class="playback">
+      <div class="transport">
+        <button class="btn play" id="play"><span aria-hidden="true">▶</span> Play</button>
+        <button class="stepbtn" id="prev" aria-label="Previous checkpoint" title="Previous checkpoint">‹</button>
+        <button class="stepbtn" id="next" aria-label="Next checkpoint" title="Next checkpoint">›</button>
+      </div>
+      <div class="timecontrol"><label for="time" class="sr">Simulated minutes elapsed</label><input id="time" type="range" min="0" step="1" value="0"><output id="clock" for="time" class="clock"></output></div>
+    </div>
+    <div class="caption"><strong id="stepId"></strong><span id="action"></span></div>
+  </section>
+  <div class="details">
+    <div><h3>Selected plan record</h3><div class="expr" id="record"></div></div>
+    <div class="fault"><label for="fault">Gate simulation</label><select id="fault"><option value="">Healthy rollout</option><option value="timeout">Convergence timeout</option><option value="hold">Worker loses readiness during hold</option></select></div>
+  </div>
+  <section class="section" id="model"><h2>How to read the model</h2>
+    <div class="concepts">
+      <article><h3>Vertex · cluster configuration</h3><p>A vertex holds the HO image, CPO selection rule, control-plane and data-plane releases, and a release per named NodePool. Its lane shows which layer the plan asked to change.</p></article>
+      <article><h3>Edge · requested change</h3><p>A <code>set</code> record edits the prior configuration. Omitted fields carry forward. When the control plane follows the data plane, one data-plane edit advances both. Pinning the control plane separates them.</p></article>
+      <article><h3>Gate · observed state</h3><p>Apply the change, await convergence, then start any requested hold. Check every layer, including those left behind. A timeout or lost invariant stops the path at that checkpoint.</p></article>
+    </div>
+    <details class="notes"><summary>Which components and signals does a checkpoint cover?</summary>
+      <p>The HyperShift Operator (HO) stays on the management cluster. By default in these plans, the control plane operator (CPO) comes from the control-plane payload. The data-plane payload supplies pods such as OVN networking agents and ingress routers. Each NodePool release supplies the worker machine image, Ignition configuration, and kubelet.</p>
+      <p>The v2 spec checks the running CPO image, completed hosted control-plane and data-plane histories, each original NodePool’s identity and version, and Ready capacity. A plan can also request a MachineDeployment generation check for pools that use MachineDeployments. Timestamped steps and holds let downstream analysis correlate API probes, latency, and disruption with the rollout.</p>
+    </details>
+  </section>
+  <section class="section" id="configuration"><h2>From job inputs to a path</h2>
+    <p class="sectionintro">The job selects a minor and supplies the management release and HO image. Setup publishes a release catalog. The external plan selects a v2 spec and describes its path. Edit a transition and run the same simulator with your configuration.</p>
+    <div class="jobcols">
+      <div class="codearea"><div class="codetop"><strong><label for="editor">Scenario input · JSON</label></strong><button class="btn" id="restore">Restore example</button></div>
+        <textarea id="editor" spellcheck="false" aria-describedby="syntax"></textarea>
+        <div class="editorfooter"><button class="btn play" id="apply">Load plan</button><span id="feedback" role="status"></span></div>
+      </div>
+      <div class="codearea"><div class="codetop"><strong>Job configuration · AWS example</strong></div><pre id="job"></pre></div>
+    </div>
+    <details class="notes" id="syntax"><summary>Release selectors, bindings, and supported changes</summary>
+      <p><code>earliestPublicGA</code>, <code>previousPublicGA</code>, and <code>latestPublicGA</code> select the lowest, second-highest, and highest published GA patches in the chosen minor. You can also supply an exact version from the example catalog. The samples use amd64 release selections recorded on December 9, 2026. The earliest public 4.18 release was 4.18.1.</p>
+      <p id="catalog"></p>
+      <p>In these examples the job binds the management cluster to a 5.2 CI payload and installs its candidate HO build. Both stay fixed for the run. The CPO row shows the payload version that supplied its image, or the explicit image when the plan pins one.</p>
+      <p>Each <code>{"input":"name"}</code> reads a resolved pullspec from the job’s <code>inputs.releaseImages</code> or <code>inputs.operatorImages</code> table. The examples use illustrative pullspecs. Try <code>{"input":"candidateCPO"}</code> for the CPO or <code>{"input":"hostedReleaseAfterUpgrade"}</code> for a hosted release. A CPO can follow the control-plane payload or use <code>{"image":"registry.example/cpo:build"}</code>. A control plane can follow the data plane or use <code>{"pinned":"latestPublicGA"}</code>. Each <code>set</code> edits any combination of these layers and existing named pools. Multiple edits in one record share one gate. For ordered rollouts, use successive records.</p>
+      <p>This simulator models forward, same-minor rollouts with workers at or behind the data plane and the data plane at or behind the control plane. Observations, deadlines, and elapsed minutes are simulated. A real run resolves immutable pullspecs, validates the inputs, and reads cluster status. The job selects the platform and variant. Provisioning and the selected spec consume the same scenario.</p>
+    </details>
+  </section>
+</main>
+<script>
+"use strict";
+const catalogs = {
+  "4.18": ["4.18.1", "4.18.61", "4.18.62"],
+  "4.19": ["4.19.0", "4.19.57", "4.19.58"],
+  "4.20": ["4.20.0", "4.20.48", "4.20.49"],
+  "4.21": ["4.21.0", "4.21.44", "4.21.45"],
+  "4.22": ["4.22.0", "4.22.24", "4.22.25"],
+  "5.0": ["5.0.0", "5.0.1", "5.0.3", "5.0.4"]
+};
+const earliest = "earliestPublicGA", previous = "previousPublicGA", latest = "latestPublicGA";
+const follow = "followsDataPlane", shipped = "fromControlPlaneRelease";
+const binding = input => ({input});
+function exampleInputs(minor) {
+  const payload = version => "quay.io/openshift-release-dev/ocp-release:"+version+"-x86_64";
+  return {
+    releaseImages: {managementRelease:"registry.example/ocp:management", hostedReleaseAfterUpgrade:payload(catalogs[minor].at(-1))},
+    operatorImages: {candidateHO:"registry.example/hypershift:pr", candidateCPO:"registry.example/cpo:branch"}
+  };
+}
+const pin = pinned => ({pinned});
+const cp = release => ({controlPlaneRelease:pin(release)});
+const dp = release => ({dataPlaneRelease:release});
+const pool = (name,release) => ({nodePoolReleases:{[name]:release}});
+function change(name,set,minutes=0) {
+  return minutes ? {name,set,holdFor:minutes+"m"} : {name,set};
+}
+function initial(poolNames=["workers"]) {
+  return {
+    managementClusterRelease:binding("managementRelease"),
+    hypershiftOperatorImage:binding("candidateHO"),
+    controlPlaneOperatorImage:shipped, controlPlaneRelease:follow, dataPlaneRelease:earliest,
+    nodePoolReleases:Object.fromEntries(poolNames.map(name=>[name,earliest]))
+  };
+}
+const stageCP = change("Pin the control plane to the previous public patch",cp(previous));
+const stageDP = change("Advance the data plane to the previous public patch",dp(previous));
+const latestCP = change("Advance the control plane to latest",cp(latest),10);
+const previousWorkers = change("Roll workers to the previous public patch",pool("workers",previous));
+const latestDP = change("Advance the data plane to latest",dp(latest),10);
+const latestWorkers = change("Roll workers to latest",pool("workers",latest));
+const examples = {
+  skew: {
+    title:"Three-way patch skew",
+    description:"Advance the control plane twice before the workers catch up. The first hold exposes three different OCP patches at once.",
+    plan:{initial:initial(),transitions:[stageCP,stageDP,latestCP,previousWorkers,latestDP,latestWorkers]}
+  },
+  workers: {
+    title:"Workers catch up first",
+    description:"Move the workers before the final control-plane upgrade. This reaches the same endpoint as three-way skew through a different set of configurations.",
+    plan:{initial:initial(),transitions:[stageCP,stageDP,previousWorkers,latestCP,latestDP,latestWorkers]}
+  },
+  first: {
+    title:"Full first-patch upgrade", minor:"5.0",
+    description:"Advance both planes together to 5.0.1, then the workers. Pin only the control plane to latest and hold each skew before finishing.",
+    plan:{initial:initial(),transitions:[
+      change("Advance both planes to 5.0.1 while they are coupled",dp("5.0.1")),
+      change("Roll workers to 5.0.1",pool("workers","5.0.1")),latestCP,latestDP,latestWorkers
+    ]}
+  },
+  canary: {
+    title:"Canary NodePool",
+    description:"Bring the planes to latest, then advance only the canary pool. Hold the fleet on its original patch while canary nodes serve traffic.",
+    plan:{initial:initial(["canary","fleet"]),transitions:[
+      change("Pin the control plane to latest",cp(latest)),
+      change("Advance the data plane to latest",dp(latest)),
+      change("Roll only the canary pool",pool("canary",latest),10),
+      change("Roll the fleet pool",pool("fleet",latest))
+    ]}
+  }
+};
+
+const $ = id => document.getElementById(id);
+const own = (object,key) => Object.prototype.hasOwnProperty.call(object,key);
+const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+function requireValue(condition,message) { if (!condition) throw new Error(message); }
+function checkKeys(record,allowed,where) {
+  requireValue(isObject(record),where+" must be an object.");
+  for (const key of Object.keys(record)) requireValue(allowed.includes(key),where+" contains unknown field “"+key+"”.");
+}
+function boundImage(value,table,where) {
+  checkKeys(value,["input"],where);
+  requireValue(typeof value.input==="string" && own(table,value.input),where+" refers to a missing named image.");
+  return table[value.input];
+}
+function resolveRelease(value,minor,where) {
+  const versions=catalogs[minor];
+  if (isObject(value)) {
+    const image=boundImage(value,exampleInputs(minor).releaseImages,where);
+    const version=versions.find(v=>image==="quay.io/openshift-release-dev/ocp-release:"+v+"-x86_64");
+    requireValue(version,where+" needs a payload in the simulated minor.");
+    return version;
+  }
+  const choices={[earliest]:versions[0],[previous]:versions.at(-2),[latest]:versions.at(-1)};
+  if (typeof value==="string" && own(choices,value)) return choices[value];
+  requireValue(versions.includes(value),where+" needs a selector or a version in the "+minor+" example catalog.");
+  return value;
+}
+function observeTarget(config,minor,where) {
+  const resolve=(v,k)=>resolveRelease(v,minor,where+"."+k);
+  const data=resolve(config.dataPlaneRelease,"dataPlaneRelease");
+  let control=data;
+  if (isObject(config.controlPlaneRelease) && own(config.controlPlaneRelease,"input")) {
+    control=resolve(config.controlPlaneRelease,"controlPlaneRelease");
+  } else if (config.controlPlaneRelease!==follow) {
+    checkKeys(config.controlPlaneRelease,["pinned"],where+".controlPlaneRelease");
+    control=resolve(config.controlPlaneRelease.pinned,"controlPlaneRelease.pinned");
+  }
+  let cpo=control;
+  if (isObject(config.controlPlaneOperatorImage) && own(config.controlPlaneOperatorImage,"input")) {
+    cpo=boundImage(config.controlPlaneOperatorImage,exampleInputs(minor).operatorImages,where+".controlPlaneOperatorImage");
+  } else if (config.controlPlaneOperatorImage!==shipped) {
+    checkKeys(config.controlPlaneOperatorImage,["image"],where+".controlPlaneOperatorImage");
+    cpo=config.controlPlaneOperatorImage.image;
+    requireValue(typeof cpo==="string" && cpo.length>0 && !/\s/.test(cpo),where+" needs one explicit CPO image.");
+  }
+  const pools=config.nodePoolReleases;
+  requireValue(isObject(pools) && Object.keys(pools).length>0,where+" needs at least one named NodePool.");
+  const versionIndex=v=>catalogs[minor].indexOf(v);
+  requireValue(versionIndex(control)>=versionIndex(data),where+" puts the data plane ahead of the control plane.");
+  const result={cpo,control,data};
+  for (const [key,value] of Object.entries(pools)) {
+    requireValue(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(key) && !["constructor","prototype"].includes(key),where+" needs a valid NodePool name.");
+    const worker=resolve(value,"nodePoolReleases."+key);
+    requireValue(versionIndex(worker)<=versionIndex(data),where+" puts "+key+" ahead of the data plane.");
+    result["pool/"+key]=worker;
+  }
+  return result;
+}
+const mutable=["controlPlaneOperatorImage","controlPlaneRelease","dataPlaneRelease","nodePoolReleases"];
+function compile(plan,minor) {
+  checkKeys(plan,["initial","transitions"],"Plan");
+  const base=plan.initial;
+  checkKeys(base,[...mutable,"managementClusterRelease","hypershiftOperatorImage"],"initial");
+  const inputs=exampleInputs(minor);
+  if (own(base,"managementClusterRelease")) requireValue(boundImage(base.managementClusterRelease,inputs.releaseImages,"managementClusterRelease")===inputs.releaseImages.managementRelease,"Management cluster release differs from the simulated installation.");
+  if (own(base,"hypershiftOperatorImage")) requireValue(boundImage(base.hypershiftOperatorImage,inputs.operatorImages,"hypershiftOperatorImage")===inputs.operatorImages.candidateHO,"HO image differs from the simulated installation.");
+  let target=base;
+  let desired=observeTarget(target,minor,"initial");
+  const nodes=[{name:"Verify the provisioned hosted cluster",target,desired,lane:"Install",record:base,hold:0}];
+  requireValue(Array.isArray(plan.transitions),"transitions must be an array.");
+  for (const [i,step] of plan.transitions.entries()) {
+    const where="Transition "+(i+1);
+    checkKeys(step,["name","set","holdFor"],where);
+    if (own(step,"name")) requireValue(typeof step.name==="string" && step.name.trim(),where+" needs a nonempty name.");
+    checkKeys(step.set,mutable,where+".set");
+    requireValue(Object.keys(step.set).length>0,where+" needs a change.");
+    const fields=step.set;
+    if (own(fields,"nodePoolReleases")) {
+      requireValue(isObject(fields.nodePoolReleases) && Object.keys(fields.nodePoolReleases).length,where+" needs named pool changes.");
+      for (const key of Object.keys(fields.nodePoolReleases)) requireValue(own(base.nodePoolReleases,key),where+" refers to unknown pool “"+key+"”.");
+    }
+    const hold=own(step,"holdFor") ? Number.parseInt(step.holdFor,10) : 0;
+    if (own(step,"holdFor")) requireValue(typeof step.holdFor==="string" && /^[1-9][0-9]*m$/.test(step.holdFor) && Number.isSafeInteger(hold),where+" holdFor must be positive whole minutes (e.g. 10m).");
+    target={...target,...fields,nodePoolReleases:{...target.nodePoolReleases,...fields.nodePoolReleases}};
+    const next=observeTarget(target,minor,where);
+    for(const key of Object.keys(next).filter(k=>k!=="cpo")) {
+      requireValue(catalogs[minor].indexOf(next[key])>=catalogs[minor].indexOf(desired[key]),where+" attempts a downgrade of "+key+".");
+    }
+    const groups=new Set(Object.keys(fields).map(k=>k==="nodePoolReleases"?"Workers":k==="dataPlaneRelease"?"Data plane":"Control plane"));
+    const lane=groups.size===1?[...groups][0]:"Combined";
+    nodes.push({name:step.name||"Update "+[...groups].join(" and ").toLowerCase(),record:step,target,desired:next,hold,lane});
+    desired=next;
+  }
+  return nodes;
+}
+
+// Simulation time is discrete. Each edge gets one apply minute, three convergence
+// minutes, an optional hold, and a verified checkpoint before the next edge.
+function schedule(nodes,fault) {
+  let end=0, failure=null;
+  const slots=nodes.map((node,index)=>{
+    if (!index) return {start:0,arrival:0,end:0};
+    const start=end+1, arrival=start+4;
+    end=arrival+node.hold;
+    requireValue(Number.isSafeInteger(end) && end<Number.MAX_SAFE_INTEGER/2,"The simulation duration exceeds the supported minute range.");
+    if (!failure && fault==="timeout") failure={at:arrival,index,kind:fault};
+    if (!failure && fault==="hold" && node.hold) failure={at:arrival+Math.max(1,Math.ceil(node.hold/2)),index,kind:fault};
+    return {start,arrival,end};
+  });
+  return {slots,failure,end:failure?failure.at:end};
+}
+function phaseAt(nodes,timeline,time) {
+  let index=timeline.slots.findIndex(s=>time<=s.end);
+  if(index<0) index=nodes.length-1;
+  const node=nodes[index],slot=timeline.slots[index],desired=node.desired;
+  const before=index?nodes[index-1].desired:desired;
+  const changed=Object.keys(desired).filter(k=>desired[k]!==before[k]);
+  const failed=timeline.failure && time>=timeline.failure.at;
+  let phase="Ready", note="Initial configuration verified. All original workers are Ready.";
+  let observed={...desired}, arrival=true;
+  if(index) {
+    const progress=time-slot.start;
+    if(time<slot.arrival || (failed && timeline.failure.kind==="timeout")) {
+      arrival=false; observed={...before};
+      if(progress===0) {
+        phase="Apply"; note="Submit the plan change. The next checkpoint requires observed convergence.";
+      } else {
+        phase="Await convergence";
+        const count=Math.min(changed.length,Math.floor(changed.length*progress/4));
+        changed.slice(0,count).forEach(k=>observed[k]=desired[k]);
+        note="Waiting for completed rollout status and Ready capacity at the requested versions.";
+      }
+    } else if(time<slot.end) {
+      phase="Hold";note="Every layer reached its target. Hold elapsed "+(time-slot.arrival)+" of "+node.hold+" simulated min.";
+    } else {
+      phase="Verified";note=node.hold?"Hold completed. The checkpoint remained healthy.":"All layers match and the expected workers are Ready.";
+    }
+    if(failed) {
+      phase="Failed";
+      if(timeline.failure.kind==="timeout") {
+        if(changed.length) observed[changed.at(-1)]=before[changed.at(-1)];
+        note="The convergence deadline expired before rollout completion. No later change is applied.";
+      } else {
+        note="A worker lost readiness during the hold. The version still matches, but the checkpoint failed.";
+      }
+    }
+  }
+  if(!failed && time===timeline.end) {phase="Complete";note="All configured checkpoints and holds completed with their gates satisfied.";}
+  return {index,node,phase,note,observed,arrival,failed};
+}
+const svgNS="http://www.w3.org/2000/svg";
+const ink={future:"#728f84",line:"#567369",done:"#91cca9",current:"#b4f8ca",surface:"#142b28",light:"#d3e5db",alert:"#ffb49a"};
+const laneColor={"Install":ink.done,"Control plane":"#acd7eb","Data plane":"#f0c785","Workers":"#d9baee","Combined":"#e6c0b8"};
+function svg(parent,tag,attributes={},label) {
+  const el=document.createElementNS(svgNS,tag);
+  for(const [name,value] of Object.entries(attributes)) el.setAttribute(name,value);
+  if(label!==undefined) el.textContent=label;
+  parent.appendChild(el);
+  return el;
+}
+let scenario="skew", minor="5.0", plan, nodes, timeline, time=0, timer=null, graphParts, graphWidth=0, lastActive=-1;
+let custom=false;
+function laneNames() {
+  const labels=["Install","Control plane","Data plane","Workers","Combined"];
+  return labels.filter(k=>nodes.some(n=>n.lane===k));
+}
+function reachedAt(index) {
+  const slot=timeline.slots[index], f=timeline.failure;
+  return !f || (slot.arrival<=f.at && !(f.kind==="timeout" && f.index===index));
+}
+function drawGraph() {
+  const root=$("graph"),scroller=$("graphScroll");
+  root.replaceChildren();
+  const width=Math.max(scroller.clientWidth,Math.min(580,112+nodes.length*70),112+nodes.length*60);
+  const height=216,left=112,right=32;
+  root.style.width=width+"px";
+  root.setAttribute("viewBox","0 0 "+width+" "+height);
+  const lanes=laneNames(), yLane=lane=>lanes.length===1?height/2:30+lanes.indexOf(lane)*(height-58)/(lanes.length-1);
+  for(const lane of lanes) {
+    const y=yLane(lane);
+    svg(root,"line",{x1:left-18,x2:width-15,y1:y,y2:y,stroke:"#a5c6b632","stroke-dasharray":"2 5"});
+    svg(root,"circle",{cx:16,cy:y-1,r:2.7,fill:laneColor[lane]});
+    svg(root,"text",{x:25,y:y+4,fill:"#d0dfd8","font-size":11,"font-family":"Inter, sans-serif"},lane);
+  }
+  const points=nodes.map((node,i)=>({x:left+(width-left-right)*i/Math.max(nodes.length-1,1),y:yLane(node.lane)}));
+  const edges=[];
+  for(let i=1;i<nodes.length;i++) {
+    const a=points[i-1],b=points[i],x1=a.x+14,x2=b.x-17,mid=(x1+x2)/2;
+    const path=svg(root,"path",{d:"M "+x1+" "+a.y+" C "+mid+" "+a.y+" "+mid+" "+b.y+" "+x2+" "+b.y,fill:"none","stroke-width":2});
+    const arrow=svg(root,"path",{d:"M "+(x2-5)+" "+(b.y-3.4)+" L "+x2+" "+b.y+" L "+(x2-5)+" "+(b.y+3.4),fill:"none","stroke-width":1.8,"stroke-linejoin":"round"});
+    edges.push({path,arrow});
+  }
+  const marks=nodes.map((node,i)=>{
+    const {x,y}=points[i],g=svg(root,"g",{transform:"translate("+x+","+y+")",role:"button",tabindex:0,"aria-label":"Checkpoint "+i+". "+node.name});
+    svg(g,"title",{},node.name+" · "+Object.entries(node.desired).map(([k,v])=>k+" "+v).join(", "));
+    svg(g,"circle",{r:22,fill:"transparent"});
+    const halo=svg(g,"circle",{r:17,fill:"none","stroke-width":2});
+    const circle=svg(g,"circle",{r:12,"stroke-width":1.8});
+    const label=svg(g,"text",{"text-anchor":"middle",y:4,"font-size":11,"font-family":"monospace","font-weight":650},i);
+    const values=node.desired;
+    let releaseLabel;
+    if(!i) releaseLabel=values.data;
+    else if(node.lane==="Workers") {
+      const versions=new Set(Object.keys(node.record.set.nodePoolReleases).map(key=>values["pool/"+key]));
+      releaseLabel=versions.size===1?[...versions][0]:versions.size+" releases";
+    }
+    else if(node.lane==="Data plane") releaseLabel=values.data;
+    else if(node.lane==="Control plane" && own(node.record.set,"controlPlaneRelease")) releaseLabel=values.control;
+    if(releaseLabel) svg(g,"text",{"text-anchor":"middle",y:26,"font-size":10,"font-family":"monospace",fill:laneColor[node.lane]},releaseLabel);
+    function choose() { if (reachedAt(i)) seek(timeline.slots[i].arrival); }
+    g.addEventListener("click",choose);
+    g.addEventListener("keydown",event=>{
+      if(event.key==="Enter" || event.key===" ") { event.preventDefault(); choose(); }
+    });
+    g.style.cursor=reachedAt(i)?"pointer":"default";
+    g.setAttribute("aria-disabled",!reachedAt(i));
+    return {g,halo,circle,label};
+  });
+  const bead=svg(root,"circle",{r:4.5,fill:ink.current,stroke:ink.surface,"stroke-width":1.5,"pointer-events":"none"});
+  graphParts={edges,marks,bead,points};lastActive=-1;
+}
+function paintGraph(frame) {
+  const {index,arrival,failed}=frame;
+  const current=arrival?index:Math.max(0,index-1);
+  const scroller=$("graphScroll");
+  if(index!==lastActive && scroller.scrollWidth>scroller.clientWidth) {
+    const x=graphParts.points[index].x;
+    if(x<scroller.scrollLeft+24 || x>scroller.scrollLeft+scroller.clientWidth-24)
+      scroller.scrollLeft=x-scroller.clientWidth/2;
+  }
+  lastActive=index;
+  for(const [i,mark] of graphParts.marks.entries()) {
+    const active=i===current, attempted=!arrival && i===index;
+    const reached=i<=current;
+    mark.halo.setAttribute("stroke",active?(failed?ink.alert:ink.current):"none");
+    mark.circle.setAttribute("stroke",attempted?(failed?ink.alert:ink.current):reached?ink.done:ink.future);
+    mark.circle.setAttribute("fill",reached?ink.done:ink.surface);
+    mark.circle.setAttribute("stroke-dasharray",attempted?"3 2":"none");
+    mark.label.setAttribute("fill",reached?ink.surface:ink.light);
+    mark.g.setAttribute("aria-current",active?"step":"false");
+  }
+  graphParts.edges.forEach(({path,arrow},i)=>{
+    const active=i+1===index && !arrival;
+    const color=active?(failed?ink.alert:ink.current):i+1<=current?ink.done:ink.line;
+    path.setAttribute("stroke",color);
+    arrow.setAttribute("stroke",color);
+    path.setAttribute("stroke-dasharray",active?"4 3":"none");
+  });
+  const bead=graphParts.bead;
+  if(index && !arrival) {
+    const slot=timeline.slots[index],path=graphParts.edges[index-1].path;
+    const ratio=Math.min(.94,(time-slot.start+.35)/(slot.arrival-slot.start));
+    const point=path.getPointAtLength(path.getTotalLength()*ratio);
+    bead.setAttribute("cx",point.x);bead.setAttribute("cy",point.y);
+    bead.setAttribute("fill",failed?ink.alert:ink.current);bead.setAttribute("visibility","visible");
+  } else bead.setAttribute("visibility","hidden");
+}
+function cell(row,tag,content,style) {
+  const el=document.createElement(tag);el.textContent=content;
+  if(style) el.className=style;
+  row.appendChild(el);return el;
+}
+function showState(frame) {
+  const rows=$("stateRows");rows.replaceChildren();
+  const names={cpo:"CPO image",control:"Control plane",data:"Data plane"};
+  for (const [key,want] of Object.entries(frame.node.desired)) {
+    const tr=document.createElement("tr"), title=names[key]||"Pool · "+key.slice(5);
+    cell(tr,"th",title).scope="row";
+    cell(tr,"td",want);
+    const lostReady=frame.failed && timeline.failure.kind==="hold" && key===Object.keys(frame.node.desired).find(k=>k.startsWith("pool/"));
+    cell(tr,"td",frame.observed[key]+(lostReady?" · unready":""),frame.observed[key]!==want||lostReady?"pending":"");
+    rows.appendChild(tr);
+  }
+  $("phase").textContent=frame.phase;
+  $("phase").classList.toggle("failed",!!frame.failed);
+  $("gate").textContent=frame.note;
+  $("gate").classList.toggle("fail",!!frame.failed);
+  const mode=frame.node.target.controlPlaneRelease===follow?"follows the data plane":"is pinned";
+  const source=frame.node.target.controlPlaneOperatorImage===shipped?"comes from its payload":"uses an explicit image";
+  $("rules").textContent="Control plane "+mode+". CPO "+source+".";
+  const active=({Ready:"Verified",Complete:"Verified",Failed:timeline.failure?.kind==="hold"?"Hold":"Await convergence"})[frame.phase]||frame.phase;
+  document.querySelectorAll("[data-phase]").forEach(el=>{
+    el.classList.toggle("current",el.dataset.phase===active);
+    el.classList.toggle("failed",Boolean(frame.failed));
+  });
+}
+function formatPlan(value) {
+  return '{\n  "initial": '+JSON.stringify(value.initial,null,2).replaceAll("\n","\n  ")+',\n  "transitions": [\n'+
+    value.transitions.map(record=>"    "+JSON.stringify(record)).join(",\n")+'\n  ]\n}';
+}
+function jobText() {
+  const lines=["steps:","  workflow: hypershift-aws-e2e-v2","  env:",'    OPENSHIFT_GA_RELEASE_MINOR: "'+minor+'"',
+    "    TEST_PLAN: |","      name: staged-rollout","      platform: aws","      testMatrix:","        parallel:",
+    "        - name: rollout","          variant: upgrade","          labelFilter: hosted-cluster-rollout",
+    "      inputs:","        releaseImages: "+JSON.stringify(exampleInputs(minor).releaseImages),
+    "        operatorImages: "+JSON.stringify(exampleInputs(minor).operatorImages),
+    "      rolloutScenario:","        initial:"];
+  for(const [key,value] of Object.entries(plan.initial)) lines.push("          "+key+": "+JSON.stringify(value));
+  lines.push(plan.transitions.length?"        transitions:":"        transitions: []");
+  for(const step of plan.transitions) lines.push("          - "+JSON.stringify(step));
+  return lines.join("\n");
+}
+function recordSummary(frame) {
+  const r=frame.node.record;
+  if(frame.index===0) return "initial  "+JSON.stringify({controlPlaneRelease:r.controlPlaneRelease,dataPlaneRelease:r.dataPlaneRelease,nodePoolReleases:r.nodePoolReleases,controlPlaneOperatorImage:r.controlPlaneOperatorImage});
+  return "set  "+JSON.stringify(r.set)+(r.holdFor?"   ·   holdFor "+r.holdFor:"");
+}
+function playButton() {
+  const el=$("play");el.replaceChildren();
+  const icon=document.createElement("span");icon.setAttribute("aria-hidden","true");
+  icon.textContent=timer?"Ⅱ":time===timeline.end?"↺":"▶";
+  el.append(icon,document.createTextNode(timer?"Pause":time===timeline.end?"Replay":"Play"));
+  el.disabled=timeline.end===0;
+}
+function render() {
+  const frame=phaseAt(nodes,timeline,time);
+  showState(frame);paintGraph(frame);
+  $("time").max=timeline.end;$("time").value=time;
+  $("time").setAttribute("aria-valuetext",time+" simulated minutes, "+frame.phase);
+  $("clock").textContent=time+" / "+timeline.end+" min";
+  $("prev").disabled=time===0;$("next").disabled=time===timeline.end;
+  $("stepId").textContent=frame.arrival?"VERTEX "+frame.index:"EDGE "+(frame.index-1)+" → "+frame.index;
+  $("action").textContent=frame.index?frame.node.name:(custom?"Custom scenario. Verify the initial configuration before applying the first change.":examples[scenario].description);
+  $("record").textContent=recordSummary(frame);
+  playButton();
+}
+function pause() {if(timer!==null) {clearInterval(timer);timer=null;} }
+function seek(value) {pause();time=Math.max(0,Math.min(timeline.end,Number(value)));render();}
+function rebuild() {
+  pause();time=0;
+  const holdOption=$("fault").querySelector('[value="hold"]');
+  holdOption.disabled=!nodes.some(n=>n.hold);
+  if((holdOption.disabled && $("fault").value==="hold") || nodes.length===1) $("fault").value="";
+  $("fault").disabled=nodes.length===1;
+  timeline=schedule(nodes,$("fault").value);
+  $("graphCount").textContent=nodes.length+" configurations · "+(nodes.length-1)+" transitions";
+  drawGraph();render();
+}
+function updateConfig() {
+  $("catalog").textContent="Example "+minor+" catalog entries: "+catalogs[minor].join(", ")+". The example stores the versions needed for these scenarios.";
+  $("job").textContent=jobText();
+}
+function feedback(text,isError=false) {
+  $("feedback").classList.toggle("error",isError);
+  $("feedback").textContent=text;
+}
+function loadExample(key) {
+  custom=false;scenario=key;
+  const option=$("scenario").querySelector('option[value="custom"]');
+  if(option) option.remove();
+  $("scenario").value=key;
+  const example=examples[key];
+  if(example.minor) minor=example.minor;
+  $("minor").value=minor;
+  $("minor").disabled=Boolean(example.minor);
+  plan=structuredClone(example.plan);
+  nodes=compile(plan,minor);$("editor").value=formatPlan(plan);$("fault").value="";
+  feedback("");updateConfig();rebuild();
+}
+function option(select,value,text) {const el=document.createElement("option");el.value=value;el.textContent=text;select.appendChild(el);}
+Object.entries(examples).forEach(([key,value])=>option($("scenario"),key,value.title));
+Object.keys(catalogs).forEach(m=>option($("minor"),m,m));
+$("scenario").addEventListener("change",()=>loadExample($("scenario").value));
+$("minor").addEventListener("change",()=>{
+  const selected=$("minor").value;
+  try {
+    const next=compile(plan,selected);
+    minor=selected;nodes=next;feedback("");updateConfig();rebuild();
+  } catch(err) {
+    $("minor").value=minor;feedback(err.message,true);
+    $("configuration").scrollIntoView();
+  }
+});
+$("fault").addEventListener("change",rebuild);
+$("play").addEventListener("click",()=>{
+  if(timer) {pause();render();return;}
+  if(time===timeline.end) time=0;
+  timer=setInterval(()=>{
+    time++;
+    if(time>=timeline.end) {time=timeline.end;pause();}
+    render();
+  },600);
+  render();
+});
+$("prev").addEventListener("click",()=>{
+  const previousSlot=timeline.slots.filter(s=>s.arrival<time).at(-1);
+  seek(previousSlot?.arrival||0);
+});
+$("next").addEventListener("click",()=>{
+  const nextSlot=timeline.slots.find(s=>s.arrival>time);
+  seek(nextSlot?Math.min(nextSlot.arrival,timeline.end):timeline.end);
+});
+$("time").addEventListener("input",event=>seek(event.target.value));
+$("restore").addEventListener("click",()=>loadExample(scenario));
+$("apply").addEventListener("click",()=>{
+  try {
+    const candidate=JSON.parse($("editor").value);
+    const compiled=compile(candidate,minor);
+    schedule(compiled,""); // Validate durations before replacing the displayed run.
+    nodes=compiled;plan=candidate;custom=true;
+    if(!$("scenario").querySelector('option[value="custom"]')) option($("scenario"),"custom","Custom plan");
+    $("scenario").value="custom";$("minor").disabled=false;$("fault").value="";
+    updateConfig();rebuild();
+    feedback("Plan loaded. "+nodes.length+" reachable checkpoints.");
+    $("explorer").scrollIntoView();
+  } catch(err) {
+    feedback("Plan error — "+err.message,true);
+  }
+});
+window.addEventListener("resize",()=>{
+  if($("graphScroll").clientWidth!==graphWidth) {
+    graphWidth=$("graphScroll").clientWidth;drawGraph();paintGraph(phaseAt(nodes,timeline,time));
+  }
+});
+loadExample(scenario);
+</script>
+</body>
+</html>

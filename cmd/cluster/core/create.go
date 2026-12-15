@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -131,6 +132,8 @@ func bindCoreOptions(opts *RawCreateOptions, flags *pflag.FlagSet) {
 	flags.StringVar(&opts.ExternalDNSDomain, "external-dns-domain", opts.ExternalDNSDomain, "Sets hostname to opinionated values in the specified domain for services with publishing type LoadBalancer or Route.")
 	flags.StringVar(&opts.NetworkType, "network-type", opts.NetworkType, "Enum specifying the cluster SDN provider. Supports either Calico, OVNKubernetes, OpenShiftSDN or Other.")
 	flags.StringVar(&opts.ReleaseImage, "release-image", opts.ReleaseImage, "The OCP release image for the cluster")
+	flags.StringVar(&opts.ControlPlaneReleaseImage, "control-plane-release-image", opts.ControlPlaneReleaseImage, "Pin the management-side hosted control plane to this release at creation")
+	flags.StringToStringVar(&opts.NodePoolReleaseImages, "node-pool-release-images", opts.NodePoolReleaseImages, "Initial release pullspecs keyed by generated NodePool name (name=image)")
 	flags.StringVar(&opts.PullSecretFile, "pull-secret", opts.PullSecretFile, "File path to a pull secret.")
 	flags.StringVar(&opts.ControlPlaneAvailabilityPolicy, "control-plane-availability-policy", opts.ControlPlaneAvailabilityPolicy, "Availability policy for hosted cluster components. Supported options: SingleReplica, HighlyAvailable")
 	flags.BoolVar(&opts.Render, "render", opts.Render, "Render output as YAML to stdout instead of applying. Note: secrets are not rendered by default, additionally use the --render-sensitive flag to render secrets")
@@ -215,6 +218,8 @@ type RawCreateOptions struct {
 	NodeVolumeDetachTimeout          time.Duration
 	PullSecretFile                   string
 	ReleaseImage                     string
+	ControlPlaneReleaseImage         string
+	NodePoolReleaseImages            map[string]string
 	ReleaseStream                    string
 	Render                           bool
 	RenderInto                       string
@@ -389,6 +394,9 @@ func prototypeResources(ctx context.Context, opts *CreateOptions) (*resources, e
 		},
 	}
 
+	if opts.ControlPlaneReleaseImage != "" {
+		prototype.Cluster.Spec.ControlPlaneRelease = &hyperv1.Release{Image: opts.ControlPlaneReleaseImage}
+	}
 	applyClusterCapabilities(prototype.Cluster, opts)
 	if err := applyEtcdConfig(prototype.Cluster, opts); err != nil {
 		return nil, err
@@ -1150,6 +1158,10 @@ func CreateCluster(ctx context.Context, rawOpts *RawCreateOptions, rawPlatform P
 		resources.NodePools = nodePools
 	}
 
+	if err := setNodePoolReleaseImages(resources.NodePools, opts.NodePoolReleaseImages); err != nil {
+		return err
+	}
+
 	additional, err := platform.GenerateResources()
 	if err != nil {
 		return fmt.Errorf("could not generate additional resources: %w", err)
@@ -1204,6 +1216,20 @@ func CreateCluster(ctx context.Context, rawOpts *RawCreateOptions, rawPlatform P
 	}
 	if opts.Wait {
 		return waitForClusterRollout(ctx, opts.Log, client, resources.Cluster)
+	}
+	return nil
+}
+
+func setNodePoolReleaseImages(pools []*hyperv1.NodePool, images map[string]string) error {
+	for name, image := range images {
+		if strings.TrimSpace(image) == "" {
+			return fmt.Errorf("empty release image for NodePool %q", name)
+		}
+		i := slices.IndexFunc(pools, func(pool *hyperv1.NodePool) bool { return pool.Name == name })
+		if i < 0 {
+			return fmt.Errorf("no generated NodePool named %q", name)
+		}
+		pools[i].Spec.Release.Image = image
 	}
 	return nil
 }

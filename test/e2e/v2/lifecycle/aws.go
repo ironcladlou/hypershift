@@ -67,6 +67,10 @@ func NewAWSPlatformConfig(opts AWSPlatformOptions, sharedDir string) *AWSPlatfor
 	return cfg
 }
 
+func (a *AWSPlatformConfig) InitialNodePoolNames(cluster string, spec ClusterSpec) ([]string, error) {
+	return zonedNodePoolNames(cluster, spec.CreateArgs, "zones")
+}
+
 func (a *AWSPlatformConfig) Name() string { return "aws" }
 
 func (a *AWSPlatformConfig) DefaultBaseDomain() string {
